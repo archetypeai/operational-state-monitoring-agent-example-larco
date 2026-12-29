@@ -28,7 +28,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from atai import TERMINAL, agents, api_base, load_dotenv, request, same_deployment, trial_setting  # noqa: E402
+from atai import TERMINAL, agents, api_base, list_trials, load_dotenv, request, same_deployment, trial_setting  # noqa: E402
 from optimize import OUT, ROLES, log, upload_all  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prep"))
@@ -99,7 +99,7 @@ def main():
     OPT = state.get("optimization") or args.optimization or stage_4c()
     state["optimization"] = OPT
 
-    trials = request("GET", f"{agents()}/optimizations/{OPT}/trials")["data"]
+    trials = list_trials(OPT)
     if len(trials) != 1 or trials[0]["status"] != "completed":
         sys.exit(f"{OPT} should hold one completed trial")
     trial = trials[0]
