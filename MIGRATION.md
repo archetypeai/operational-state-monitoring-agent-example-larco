@@ -30,7 +30,7 @@ flowchart TB
     b3 --> b4["package<br/>models resolved once, no values"]
     b4 --> b5["deployment: batch"] --> b6["session over the files<br/><code>/events</code> <code>/results</code>"]
     b4 --> b7["deployment: serving<br/>holds a worker"] --> b8["session<br/><code>/query</code>"]
-    b3 -.->|"1-trial optimization,<br/>output_embeddings: true"| b9["embeddings blueprint"] --> b10["package → batch sessions (library)<br/>package → serving session (the app)"]
+    b3 -.->|"new blueprint,<br/>output_embeddings: true"| b9["embeddings blueprint"] --> b10["package → batch sessions (library)<br/>package → serving session (the app)"]
   end
   before ~~~ after
 ```
@@ -67,7 +67,7 @@ flowchart LR
     direction TB
     n1["a copy of <code>osm</code> in your project"]
     n2["pinned in Stage 4's optimization <code>overrides</code>"]
-    n3["an embeddings blueprint: a 1-trial optimization, promoted"]
+    n3["an embeddings blueprint, created from the promoted one"]
     n4["package"]
     n5["batch deployment + a session"]
     n6["serving deployment + a session"]
@@ -122,8 +122,7 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
    and a package lands in its blueprint's project. The canonical `osm` is outside any
    project, and `POST /optimizations` takes no `project_id`, so Stage 4b copies `osm`
    into the project `LARCO OSM` under the key `larco` and optimizes the copy
-   (`fit/atai.py`, `base_blueprint()`). Stage 4c and Stage 9's 1-trial optimization
-   reuse the same project and copy.
+   (`fit/atai.py`, `base_blueprint()`). Stage 4c reuses the same project and copy.
 
 2. **Pin at Stage 4 what later stages need.** A bundle could add values per run; a
    package runs the promoted blueprint as stored. Stage 8's serving source reads
@@ -145,35 +144,35 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
 
 5. **Embeddings need their own blueprint.** The library view and the app need each
    window's embeddings, which an agent returns only with `output_embeddings: true`.
-   `fit/library_embeddings.py` now makes an embeddings blueprint: a 1-trial optimization
-   at Stage 5's trial's point (window, step, k, metric, weights) with the switch pinned,
-   then promoted. Its kNN is refitted, but embeddings depend only on the encoder and the
-   windowing. The app's bridge serves the same blueprint, when it was made from the
+   `fit/library_embeddings.py` makes an embeddings blueprint from Stage 5's document
+   with the switch on (`POST /blueprints`): the same `aar_…` kNN, nothing refitted. The
+   free trial can't create blueprints (403), so there it is a 1-trial optimization at
+   Stage 5's trial's point (window, step, k, metric, weights), promoted: its kNN is
+   refitted, but embeddings depend only on the encoder and the windowing. The app's bridge serves the same blueprint, when it was made from the
    current Stage 5 blueprint.
 
-6. **Let the platform choose the key.** `fit/test.py` and `fit/library_embeddings.py`
-   promote without a `blueprint_key`, and the platform keys each blueprint after the
-   copy and its trial, `larco-otr_<trial id>`, so Stage 5's blueprint, Stage 9's
-   embeddings blueprint and a rerun's never ask for a key that is taken.
-   `--blueprint-key` on `fit/test.py` chooses one, which takes the admin role.
+6. **Let the platform choose the key.** `fit/test.py` promotes without a
+   `blueprint_key`, and the platform keys the blueprint after the copy and its trial,
+   `larco-otr_<trial id>`, so a rerun never asks for a key that is taken. Stage 9's
+   embeddings blueprint is that key plus `-emb`. `--blueprint-key` on `fit/test.py`
+   chooses one, which can take the admin role.
 
 7. **Look blueprints up by id.** `GET /blueprints/{key}` resolves a key registered in a
    project only with `?project_id=`; the scripts and the bridge use the `blp_` id.
 
-8. **No admin-only calls.** Two calls that would need the org-admin role are avoided or
-   have a fallback:
-   - `POST /blueprints` (registering an edited copy of a promoted blueprint, e.g. with
-     embeddings on) takes the admin role; the 1-trial optimization doesn't;
-   - choosing `blueprint_key` on promote can take it too: the scripts send none unless
-     asked (item 6).
+8. **No admin-only calls.** `POST /blueprints` takes a developer or admin key. Choosing
+   `blueprint_key` on promote can take the org-admin role: the scripts send none unless
+   asked (item 6).
 
 9. **A session's result `ref` is a root path.** `/sessions/{id}/results` returns
    `ref: "/api/files/<fil_…>/content"`, which already includes `/api`: resolve it against
-   the deployment root (`fit/atai.py`, `result_url`).
+   the deployment root (`fit/atai.py`, `read_result`).
 
-10. **Reads retry.** A GET that times out, drops its connection or ends early is retried
-    (`fit/atai.py`, `request`), and so is each result download in Stage 6 (`fetch`), which
-    pulls 122 large outputs. A POST is never retried, so nothing is created twice.
+10. **Reads retry.** The calls go through the official python client, which sends a GET
+    again when it times out or drops its connection; `fit/atai.py`'s `call` waits out
+    longer outages, up to 10 minutes, the result downloads in Stage 6 (122 large outputs)
+    included. A create that may have been applied is never sent again, so nothing is
+    created twice.
 
 11. **Cleanup goes session, deployment, package.** Each holds the next. Cancel a session
     that is still going and stop a deployment that is still up before deleting them.
@@ -185,7 +184,7 @@ Statuses: package `building → ready | failed`; deployment `deploying → ready
 
 | File | Change |
 |---|---|
-| `fit/atai.py` | the project `LARCO OSM` and its copy of `osm` (`base_blueprint()`), `create_package` and `package_ready`, `deploy` and `deployment_ready`, `open_session`, `wait_running`, `end`, `result_url`; GETs retried |
+| `fit/atai.py` | the project `LARCO OSM` and its copy of `osm` (`base_blueprint()`), `create_package` and `package_ready`, `deploy` and `deployment_ready`, `open_session`, `wait_running`, `end`, `read_result`; reads retried |
 | `fit/optimize.py` | optimize the project's copy; `data_columns`, `timestamp_column` (and `states`) pinned |
 | `fit/test.py` | the promoted key ends with the trial id; an earlier promotion looked up by id |
 | `fit/deliver.py` | a package, one batch deployment, sessions of 25 files; results through their ref, downloads retried |
@@ -221,6 +220,26 @@ Stage 8's few differing windows vary from run to run with bundles too (3,176–3
 dev's latency; it was measured from a client whose connection had just come back from an
 outage, so read it as that run's, not the platform's. The app ran end to end on the new embeddings
 blueprint and removed its session, deployment and package when stopped.
+
+### Production, 2026-12-28 and 29
+
+Stages 4c–9 and the app ran on production, on the official python client, in a new project
+(the bar wasn't rerun):
+
+| Stage | Production |
+|---|---|
+| 4c, all 21 validation cycles | 0.7560 (77,823 windows) |
+| 5, test, all 18 cycles | 0.7538 (67,585 windows) |
+| 5, without `cold_cotton_40_2` / that cycle alone | 0.7482 / 0.8580 |
+| 6, delivery | 122/122 files, 365,414 windows, 0 invalid; 35 states differ from staging's |
+| 7, delivery score | 0.7007 |
+| 8, served vs batch | every state and probability identical, 3,178 windows; macro-F1 0.7966 both |
+| 8, latency median / p95 / max | 326 / 352 / 2,304 ms |
+| 9, library view | 3,200 windows, 79% nearest their own state's centre, every value within 5e-4 |
+
+The small changes from November are the platform's: this branch's scripts from before the
+client gave exactly the same on production the same night, for 4c, 5 and the 30 delivery
+cycles (108,077 windows) where a state had changed.
 
 ## Moving your own scripts
 

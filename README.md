@@ -200,6 +200,10 @@ bar's on becken (0.64–0.65 against 0.64–0.66), and well below it on the seco
 | 5, test (18 cycles) | 0.7537 | 0.7365 | +0.017 | 0.64 | 0.66 |
 | 7, delivery (106 becken-flt cycles) | 0.7008 | 0.6927 | +0.008 | 0.55 | 0.66 |
 
+A production run on 2026-12-28 gave 0.7560, 0.7538 and 0.7007 for 4c, 5 and 7: a few
+windows changed state with the platform, not the scripts
+([MIGRATION.md](MIGRATION.md#production-2026-12-28-and-29)).
+
 ## What your data needs
 
 The platform's rules, and how this example meets them:
@@ -239,7 +243,7 @@ git clone https://github.com/archetypeai/operational-state-monitoring-agent-exam
 cd operational-state-monitoring-agent-example-larco
 python3 -m venv .venv
 source .venv/bin/activate          # every later command assumes this
-pip install -r requirements.txt    # numpy, pandas, pyarrow (Parquet), scipy (the resampling spline)
+pip install -r requirements.txt    # numpy, pandas, pyarrow (Parquet), scipy (the resampling spline), the official python client
 cp .env.example .env               # only needed from Stage 4b on (platform API key)
 ```
 
@@ -705,7 +709,7 @@ python fit/baseline_bar.py --window 512 --step 512 --test   # the bar on the sam
    `fit/out/`, or `--optimization opt_...`:
    512 / 512, k 31, cosine, uniform, trained on the 4 library files) to a
    blueprint under the platform's key, `larco-otr_<trial>`, or reuses it if it was
-   already promoted. `--blueprint-key` chooses the key, which needs the admin role. It
+   already promoted. `--blueprint-key` chooses the key, which can take the admin role. It
    lands in the project (`LARCO OSM`) that Stage 4's optimizations searched.
 2. Uploads the 23 test files (18 cycles, whole), 3 at a time.
 3. Submits two evals together: all 23 files (the test number), and the files
@@ -940,8 +944,10 @@ replayed.
 
 - **`fit/library_embeddings.py`:** the model is a registry artifact, so the library
   it compares windows with can't be read back. A package can't turn
-  `output_embeddings` on, so this first makes an embeddings blueprint (a 1-trial
-  optimization at Stage 5's point with `output_embeddings: true`, promoted), then runs
+  `output_embeddings` on, so this first makes an embeddings blueprint from Stage
+  5's document with `output_embeddings: true`: the same kNN, in seconds (on the free
+  trial, which can't create blueprints, a 1-trial optimization at Stage 5's point,
+  promoted). Then it runs
   the 4 library files through it in batch sessions and writes
   their 3,200 windows, on the 2 directions that best separate the four states, to
   `app-serving/static/library-view.{json,bin}`.
@@ -1110,7 +1116,7 @@ Found while building this example, and reproducing it on a second deployment:
 | `prep/preflight_common.py`, `prep/acknowledged.py` | the shared PASS / WARN / FAIL report, and the FAILs kept on purpose |
 | `prep/build_roles.py` | Stage 2: role files → `data/roles/` (library, validation, test, delivery, delivery_labels, `zscore_stats.json`, `manifest.json`) |
 | `prep/preflight_roles.py` | Stage 3: role-file preflight against the platform's rules → `data/preflight_roles.json` |
-| `fit/atai.py` | stdlib platform helpers: requests, file uploads, polling optimizations |
+| `fit/atai.py` | platform helpers, on the official python client: the project, packages, deployments and sessions, uploads, polling |
 | `fit/probe_timestamps.py` | the 200 Hz timestamp-format probe on the Optimize API → `fit/out/probe_timestamps_<blueprint>.json` |
 | `fit/baseline_bar.py` | Stage 4a: level / FFT kNN baselines, per window/step → `fit/out/bar_validation_w<W>_s<S>.json`; with `--test` / `--delivery`, the chosen bar on Stage 5's / Stage 7's windows |
 | `fit/optimize.py` | Stages 4b and 4c: uploads (cached), optimizations on the Optimize API: random search over `--pool full` on the 6 search cycles, or one setting on all 21 (`--validation all`); platform only → `fit/out/optimize_<id>.json` |
